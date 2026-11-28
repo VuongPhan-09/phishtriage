@@ -9,6 +9,7 @@ description = "Automated phishing email triage for SOC analysts: header authenti
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+authors = [{ name = "Phan Ngoc Vuong" }]
 dependencies = [
     "httpx>=0.27",
     "typer>=0.12",
