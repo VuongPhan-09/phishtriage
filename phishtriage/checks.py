@@ -122,8 +122,20 @@ _EXPECTED = {".pdf": "PDF document", ".docx": "ZIP archive (also .docx/.xlsx)",
 _MACRO_EXT = {".docm", ".xlsm", ".pptm"}
 
 
+_URGENCY = re.compile(
+    r"\b(urgent|immediately|within 24 hours|within 48 hours|account (?:has been |is )?(?:limited|suspended|locked)"
+    r"|verify your (?:identity|account)|unusual (?:activity|sign-in)|password (?:will )?expire"
+    r"|wire transfer|gift cards?|overdue|final notice|payment (?:failed|declined))\b", re.I)
+
+
 def check_content(pe: ParsedEmail, iocs: IOCs) -> list[Finding]:
     f: list[Finding] = []
+
+    text = f"{pe.subject}\n{pe.text_body}\n{re.sub(r'<[^>]+>', ' ', pe.html_body)}"
+    hits = sorted({m.group(0).lower() for m in _URGENCY.finditer(text)})
+    if hits:
+        f.append(Finding("URGENCY_LANGUAGE", "low", 5, "Pressure / urgency wording",
+                         "Phrases: " + ", ".join(f"'{h}'" for h in hits[:5])))
 
     for mm in iocs.link_mismatches:
         f.append(Finding("LINK_TEXT_MISMATCH", "high", 25, "Link text hides the real destination",
