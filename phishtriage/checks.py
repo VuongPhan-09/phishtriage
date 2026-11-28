@@ -43,7 +43,7 @@ def check_sender(pe: ParsedEmail, iocs: IOCs) -> list[Finding]:
     auth = auth_results(pe)
 
     if not auth:
-        f.append(Finding("AUTH_MISSING", "low", 5, "No SPF/DKIM/DMARC results",
+        f.append(Finding("AUTH_MISSING", "info", 0, "No SPF/DKIM/DMARC results",
                          "The receiving server did not record authentication results; the sender cannot be verified."))
     else:
         dmarc, spf, dkim = auth.get("dmarc"), auth.get("spf"), auth.get("dkim")
@@ -87,14 +87,15 @@ def check_sender(pe: ParsedEmail, iocs: IOCs) -> list[Finding]:
                 f.append(Finding("REPLYTO_FREEMAIL", "high", 20, "Reply-To points to a free webmail account",
                                  f"Replies go to {defang(pe.reply_to)}, not to {defang(from_reg)}.", "T1656"))
             else:
-                f.append(Finding("REPLYTO_MISMATCH", "medium", 15, "Reply-To differs from sender",
+                f.append(Finding("REPLYTO_MISMATCH", "low", 5, "Reply-To differs from sender",
                                  f"Replies go to {defang(pe.reply_to)}, not to {defang(from_reg)}."))
 
-    # Bulk mail services legitimately use their own bounce domain, so this is low weight
+    # Bulk mail services and mailing lists legitimately use their own bounce domain:
+    # evaluation showed this on 62% of legitimate mail, so it is shown but not scored.
     if pe.return_path:
         rp_reg = registered_domain(_domain(pe.return_path))
         if rp_reg and rp_reg != from_reg:
-            f.append(Finding("RETURNPATH_MISMATCH", "low", 5, "Return-Path differs from sender",
+            f.append(Finding("RETURNPATH_MISMATCH", "info", 0, "Return-Path differs from sender",
                              f"Bounces go to {defang(rp_reg)}, From is {defang(from_reg)}."))
 
     # Look-alike domains anywhere in the email (sender or links)
@@ -123,9 +124,39 @@ _MACRO_EXT = {".docm", ".xlsm", ".pptm"}
 
 
 _URGENCY = re.compile(
-    r"\b(urgent|immediately|within 24 hours|within 48 hours|account (?:has been |is )?(?:limited|suspended|locked)"
-    r"|verify your (?:identity|account)|unusual (?:activity|sign-in)|password (?:will )?expire"
-    r"|wire transfer|gift cards?|overdue|final notice|payment (?:failed|declined))\b", re.I)
+    r"\b(urgent|immediately|action required|within (?:24|48) hours|final notice|overdue"
+    r"|account (?:has been |is |was )?(?:limited|suspended|locked|disabled|closed|restricted|blocked)"
+    r"|(?:verify|confirm|validate) your (?:identity|account|email|password|mailbox)"
+    r"|(?:unusual|suspicious|unrecognized|fraudulent|unauthorized) (?:activity|log-?in|sign-?in|access)"
+    r"|password (?:will )?expir\w*|keep (?:the )?same password|mailbox (?:is )?(?:full|over quota)"
+    r"|storage (?:is )?full|(?:undelivered|pending|incoming) (?:mails?|messages?)"
+    r"|wire transfer|gift cards?|payment (?:failed|declined|error))\b", re.I)
+
+# Free hosting that phishing kits abuse because the parent domain has a clean
+# reputation (seen in the 2024 corpus: ipfs.io, r2.dev, glitch.me, ...).
+# Matched on the host suffix, so e.g. storage.googleapis.com is caught but
+# www.google.com is not.
+_ABUSED_HOSTING = (
+    "ipfs.io", "cloudflare-ipfs.com", "dweb.link", "ipfs.w3s.link", "r2.dev", "glitch.me",
+    "firebaseapp.com", "web.app", "pages.dev", "workers.dev", "herokuapp.com", "netlify.app",
+    "vercel.app", "ngrok-free.app", "ngrok.io", "onrender.com", "repl.co", "replit.app",
+    "000webhostapp.com", "weebly.com", "wixsite.com", "webflow.io", "square.site",
+    "storage.googleapis.com", "firebasestorage.googleapis.com", "azurewebsites.net",
+    "blob.core.windows.net", "web.core.windows.net",
+)
+
+# Cheap top-level domains with a high share of abuse in public threat reports.
+_ABUSED_TLDS = {"best", "shop", "top", "xyz", "click", "lol", "cfd", "sbs", "icu", "buzz",
+                "monster", "rest", "quest", "cyou", "bond", "live", "online", "site"}
+
+_HTML_EXT = {".html", ".htm", ".shtml", ".xhtml", ".svg"}
+
+
+def _hosted_on(host: str) -> str:
+    for suffix in _ABUSED_HOSTING:
+        if host == suffix or host.endswith("." + suffix):
+            return suffix
+    return ""
 
 
 def check_content(pe: ParsedEmail, iocs: IOCs) -> list[Finding]:
@@ -134,8 +165,29 @@ def check_content(pe: ParsedEmail, iocs: IOCs) -> list[Finding]:
     text = f"{pe.subject}\n{pe.text_body}\n{re.sub(r'<[^>]+>', ' ', pe.html_body)}"
     hits = sorted({m.group(0).lower() for m in _URGENCY.finditer(text)})
     if hits:
-        f.append(Finding("URGENCY_LANGUAGE", "low", 5, "Pressure / urgency wording",
+        f.append(Finding("URGENCY_LANGUAGE", "low", 8, "Pressure / urgency wording",
                          "Phrases: " + ", ".join(f"'{h}'" for h in hits[:5])))
+
+    # Personalisation trick: the victim's own address or domain in the subject
+    subj = pe.subject.lower()
+    for rcpt in pe.to:
+        rcpt = rcpt.lower()
+        dom = rcpt.rsplit("@", 1)[-1] if "@" in rcpt else ""
+        if rcpt and (rcpt in subj or (dom and dom in subj)):
+            f.append(Finding("RECIPIENT_IN_SUBJECT", "medium", 10, "Subject names the recipient's own mailbox",
+                             f"Subject '{pe.subject[:80]}' contains {defang(rcpt if rcpt in subj else dom)}.",
+                             "T1566.002"))
+            break
+
+    hosting = sorted({h for u in iocs.urls if (h := _hosted_on(host_of(u)))})
+    if hosting:
+        f.append(Finding("ABUSED_HOSTING", "medium", 15, "Link to free hosting often used by phishing kits",
+                         "Hosts: " + ", ".join(defang(h) for h in hosting[:5]), "T1566.002"))
+
+    tlds = sorted({d.rsplit(".", 1)[-1] for d in iocs.domains if "." in d} & _ABUSED_TLDS)
+    if tlds:
+        f.append(Finding("ABUSED_TLD", "low", 8, "Domain on a frequently abused top-level domain",
+                         "TLDs: " + ", ".join("." + t for t in tlds)))
 
     for mm in iocs.link_mismatches:
         f.append(Finding("LINK_TEXT_MISMATCH", "high", 25, "Link text hides the real destination",
@@ -158,6 +210,11 @@ def check_content(pe: ParsedEmail, iocs: IOCs) -> list[Finding]:
             f.append(Finding("ATTACH_DISGUISED_EXE", "high", 45, "Executable disguised as a document",
                              f"{a.filename} is named {ext or 'without extension'} but its bytes are a {a.magic}.",
                              "T1566.001"))
+        elif ext in _HTML_EXT or a.magic == "HTML document":
+            # An HTML/SVG attachment opens a local web page, often a fake login
+            # form that posts the password to the attacker (HTML smuggling).
+            f.append(Finding("ATTACH_HTML", "high", 30, "HTML/SVG attachment (local fake login page)",
+                             f"{a.filename} opens as a web page in the browser.", "T1566.001"))
         elif ext in _EXPECTED and a.magic not in ("unknown", _EXPECTED[ext]):
             f.append(Finding("ATTACH_TYPE_MISMATCH", "medium", 15, "Attachment type does not match its name",
                              f"{a.filename} is named {ext} but its bytes are a {a.magic}.", "T1566.001"))

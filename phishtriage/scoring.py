@@ -10,8 +10,10 @@ from dataclasses import dataclass, field
 
 from .findings import Finding
 
-MALICIOUS_AT = 60
-SUSPICIOUS_AT = 25
+# Chosen on the 2024 Nazario corpus + SpamAssassin easy_ham (threshold sweep in
+# docs/EVALUATION.md), then frozen before testing on the 2025 corpus.
+MALICIOUS_AT = 40
+SUSPICIOUS_AT = 15
 
 # One of these alone is enough evidence for a Malicious verdict.
 DECISIVE = {"ATTACH_DISGUISED_EXE", "ATTACH_EXECUTABLE", "VT_MALICIOUS", "URLHAUS_LISTED"}
