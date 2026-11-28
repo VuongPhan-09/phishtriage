@@ -8,6 +8,7 @@ from pathlib import Path
 import typer
 
 from . import __version__
+from .checks import auth_results, check_content, check_sender
 from .extract import defang, extract_iocs
 from .parser import parse_eml
 
@@ -48,8 +49,18 @@ def _analyze_one(path: Path, out_dir: Path) -> None:
         typer.echo(f"  file    {a.filename} ({a.size} B) real type: {a.magic}")
         typer.echo(f"          sha256 {a.sha256}")
 
+    auth = auth_results(pe)
+    typer.echo("Auth      : " + (", ".join(f"{k}={v}" for k, v in auth.items()) or "none recorded"))
+    findings = sorted(check_sender(pe, iocs) + check_content(pe, iocs), key=lambda x: -x.weight)
+    typer.echo(f"Findings  : {len(findings)}")
+    for fd in findings:
+        tag = f" [{fd.mitre}]" if fd.mitre else ""
+        typer.echo(f"  {fd.severity.upper():6} +{fd.weight:<3} {fd.title}{tag}")
+        typer.echo(f"               {fd.detail}")
+
     out_dir.mkdir(parents=True, exist_ok=True)
-    report = {"email": asdict(pe), "iocs": asdict(iocs)}
+    report = {"email": asdict(pe), "iocs": asdict(iocs), "auth": auth,
+              "findings": [asdict(fd) | {"mitre_name": fd.mitre_name} for fd in findings]}
     report["email"].pop("html_body")  # keep the JSON readable
     out = out_dir / f"{path.stem}.json"
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
