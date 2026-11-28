@@ -33,7 +33,10 @@ def version() -> None:
 
 def triage(path: Path, enricher: Enricher | None) -> dict:
     """Run the whole pipeline on one email and return everything as a dict."""
-    pe = parse_eml(path)
+    return triage_parsed(parse_eml(path), enricher)
+
+
+def triage_parsed(pe, enricher: Enricher | None) -> dict:
     iocs = extract_iocs(pe)
     auth = auth_results(pe)
     lookups = enricher.enrich(iocs) if enricher else []

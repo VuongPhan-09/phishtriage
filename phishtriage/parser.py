@@ -78,8 +78,12 @@ def _part_text(part: EmailMessage) -> str:
 
 def parse_eml(path: str | Path) -> ParsedEmail:
     path = Path(path)
-    with path.open("rb") as fh:
-        msg: EmailMessage = BytesParser(policy=policy.default).parse(fh)
+    return parse_bytes(path.read_bytes(), str(path))
+
+
+def parse_bytes(raw: bytes, label: str = "") -> ParsedEmail:
+    msg: EmailMessage = BytesParser(policy=policy.default).parsebytes(raw)
+    path = label
 
     from_name, from_addr = parseaddr(str(msg.get("From", "")))
     _, reply_to = parseaddr(str(msg.get("Reply-To", "")))
