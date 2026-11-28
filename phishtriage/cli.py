@@ -1,0 +1,73 @@
+"""Command-line interface: `phishtriage analyze <file-or-folder>`."""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+import typer
+
+from . import __version__
+from .extract import defang, extract_iocs
+from .parser import parse_eml
+
+app = typer.Typer(add_completion=False, help="Automated phishing email triage for SOC analysts.")
+
+
+@app.callback()
+def main() -> None:
+    """PhishTriage: analyse suspicious .eml files."""
+
+
+@app.command()
+def version() -> None:
+    """Print the version."""
+    typer.echo(f"PhishTriage {__version__}")
+
+
+def _analyze_one(path: Path, out_dir: Path) -> None:
+    pe = parse_eml(path)
+    iocs = extract_iocs(pe)
+
+    typer.echo("=" * 70)
+    typer.echo(f"File      : {path.name}")
+    typer.echo(f"Subject   : {pe.subject}")
+    typer.echo(f"From      : {pe.from_name} <{defang(pe.from_addr)}>")
+    if pe.reply_to:
+        typer.echo(f"Reply-To  : {defang(pe.reply_to)}")
+    typer.echo(f"Hops      : {len(pe.received)} Received headers")
+    typer.echo(f"URLs      : {len(iocs.urls)}   Domains: {len(iocs.domains)}   "
+               f"IPs: {len(iocs.ips)}   Attachments: {len(pe.attachments)}")
+    for u in iocs.urls:
+        typer.echo(f"  url     {defang(u)}")
+    for ip in iocs.ips:
+        typer.echo(f"  ip      {defang(ip)}")
+    for mm in iocs.link_mismatches:
+        typer.echo(f"  [!] link text '{mm['shown']}' really goes to {defang(mm['real'])}")
+    for a in pe.attachments:
+        typer.echo(f"  file    {a.filename} ({a.size} B) real type: {a.magic}")
+        typer.echo(f"          sha256 {a.sha256}")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report = {"email": asdict(pe), "iocs": asdict(iocs)}
+    report["email"].pop("html_body")  # keep the JSON readable
+    out = out_dir / f"{path.stem}.json"
+    out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    typer.echo(f"JSON      : {out}")
+
+
+@app.command()
+def analyze(
+    target: Path = typer.Argument(..., exists=True, help="A .eml file or a folder of .eml files"),
+    out_dir: Path = typer.Option(Path("reports"), "--out", help="Where to write reports"),
+) -> None:
+    """Analyse one email or every .eml file in a folder (offline: no lookups yet)."""
+    files = sorted(target.glob("*.eml")) if target.is_dir() else [target]
+    if not files:
+        raise typer.BadParameter(f"no .eml files in {target}")
+    for f in files:
+        _analyze_one(f, out_dir)
+
+
+if __name__ == "__main__":
+    app()

@@ -1,0 +1,27 @@
+Return-Path: <notice@dhl-delivery-notice.com>
+Received: from smtp.dhl-delivery-notice.com (unknown [192.0.2.77])
+        by mx.example.org with ESMTP id q1w2e3; Fri, 27 Nov 2026 09:41:12 +0700
+Authentication-Results: mx.example.org;
+       dkim=fail (bad signature) header.d=dhl-delivery-notice.com;
+       spf=softfail (mx.example.org: transitioning domain of notice@dhl-delivery-notice.com does not designate 192.0.2.77 as permitted sender) smtp.mailfrom=dhl-delivery-notice.com;
+       dmarc=fail (p=NONE) header.from=dhl-delivery-notice.com
+From: "DHL Express" <notice@dhl-delivery-notice.com>
+To: vuong@example.org
+Subject: Shipment on hold: customs invoice attached
+Date: Fri, 27 Nov 2026 09:41:10 +0700
+Message-ID: <77231@dhl-delivery-notice.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b3"
+
+--b3
+Content-Type: text/plain; charset="utf-8"
+
+Your parcel is on hold. Please open the attached invoice and pay the customs fee to release it.
+--b3
+Content-Type: application/pdf; name="DHL_Customs_Invoice.pdf"
+Content-Disposition: attachment; filename="DHL_Customs_Invoice.pdf"
+Content-Transfer-Encoding: base64
+
+TVqQAFBoaXNoVHJpYWdlIGhhcm1sZXNzIHRlc3QgZmlsZS4gU3RhcnRzIHdpdGggYW4gZXhlY3V0
+YWJsZSBoZWFkZXIgYnV0IGNvbnRhaW5zIG5vIGNvZGUuCg==
+--b3--

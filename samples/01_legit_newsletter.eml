@@ -1,0 +1,27 @@
+Return-Path: <news@mail.example-shop.com>
+Received: from mail.example-shop.com (mail.example-shop.com [198.51.100.20])
+        by mx.example.org with ESMTPS id a1b2c3; Thu, 26 Nov 2026 08:00:01 +0700
+Authentication-Results: mx.example.org;
+       dkim=pass header.d=example-shop.com;
+       spf=pass (mx.example.org: domain of news@mail.example-shop.com designates 198.51.100.20 as permitted sender) smtp.mailfrom=mail.example-shop.com;
+       dmarc=pass (p=QUARANTINE) header.from=example-shop.com
+From: Example Shop <news@example-shop.com>
+To: vuong@example.org
+Subject: Your November order summary
+Date: Thu, 26 Nov 2026 08:00:00 +0700
+Message-ID: <20261126080000.12345@example-shop.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset="utf-8"
+
+Hi Vuong,
+Thanks for shopping with us. View your order: https://www.example-shop.com/orders/88231
+--b1
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>Hi Vuong,</p>
+<p>Thanks for shopping with us. <a href="https://www.example-shop.com/orders/88231">View your order</a></p>
+</body></html>
+--b1--
