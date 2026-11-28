@@ -8,7 +8,10 @@ from pathlib import Path
 import typer
 
 from . import __version__
+from dotenv import load_dotenv
+
 from .checks import auth_results, check_content, check_sender
+from .enrich import Enricher, lookup_findings
 from .extract import defang, extract_iocs
 from .parser import parse_eml
 
@@ -26,7 +29,7 @@ def version() -> None:
     typer.echo(f"PhishTriage {__version__}")
 
 
-def _analyze_one(path: Path, out_dir: Path) -> None:
+def _analyze_one(path: Path, out_dir: Path, enricher: Enricher | None) -> None:
     pe = parse_eml(path)
     iocs = extract_iocs(pe)
 
@@ -51,7 +54,18 @@ def _analyze_one(path: Path, out_dir: Path) -> None:
 
     auth = auth_results(pe)
     typer.echo("Auth      : " + (", ".join(f"{k}={v}" for k, v in auth.items()) or "none recorded"))
-    findings = sorted(check_sender(pe, iocs) + check_content(pe, iocs), key=lambda x: -x.weight)
+    lookups = enricher.enrich(iocs) if enricher else []
+    if enricher:
+        typer.echo(f"Lookups   : {len(lookups)}")
+        for lk in lookups:
+            typer.echo(f"  {lk.source:10} {lk.kind:6} {defang(lk.ioc)[:60]}  ->  {lk.summary}")
+        for note in enricher.notes:
+            typer.echo(f"  note: {note}")
+        enricher.notes.clear()
+    else:
+        typer.echo("Lookups   : skipped (--offline)")
+    findings = sorted(check_sender(pe, iocs) + check_content(pe, iocs) + lookup_findings(lookups),
+                      key=lambda x: -x.weight)
     typer.echo(f"Findings  : {len(findings)}")
     for fd in findings:
         tag = f" [{fd.mitre}]" if fd.mitre else ""
@@ -60,6 +74,7 @@ def _analyze_one(path: Path, out_dir: Path) -> None:
 
     out_dir.mkdir(parents=True, exist_ok=True)
     report = {"email": asdict(pe), "iocs": asdict(iocs), "auth": auth,
+              "lookups": [lk.__dict__ for lk in lookups],
               "findings": [asdict(fd) | {"mitre_name": fd.mitre_name} for fd in findings]}
     report["email"].pop("html_body")  # keep the JSON readable
     out = out_dir / f"{path.stem}.json"
@@ -71,13 +86,21 @@ def _analyze_one(path: Path, out_dir: Path) -> None:
 def analyze(
     target: Path = typer.Argument(..., exists=True, help="A .eml file or a folder of .eml files"),
     out_dir: Path = typer.Option(Path("reports"), "--out", help="Where to write reports"),
+    offline: bool = typer.Option(False, "--offline", help="No threat-intel lookups (nothing leaves this machine)"),
 ) -> None:
-    """Analyse one email or every .eml file in a folder (offline: no lookups yet)."""
+    """Analyse one email or every .eml file in a folder."""
     files = sorted(target.glob("*.eml")) if target.is_dir() else [target]
     if not files:
         raise typer.BadParameter(f"no .eml files in {target}")
+    enricher = None
+    if not offline:
+        load_dotenv()
+        enricher = Enricher.from_env()
+        if not (enricher.vt_key or enricher.abuse_key or enricher.urlhaus_key):
+            typer.echo("No API keys found in .env; running offline. See .env.example.")
+            enricher = None
     for f in files:
-        _analyze_one(f, out_dir)
+        _analyze_one(f, out_dir, enricher)
 
 
 if __name__ == "__main__":
